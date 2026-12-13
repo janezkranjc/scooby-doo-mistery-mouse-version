@@ -13,6 +13,7 @@
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -273,12 +274,30 @@ int runHeadless(const Options& o) {
         sf::RenderTexture rt({1280u, 960u});
         for (CrtFilter::Mode m : {CrtFilter::Mode::Off, CrtFilter::Mode::Scanlines, CrtFilter::Mode::Crt}) {
             crt.setMode(m);
-            sf::Sprite sp(tex, sf::IntRect({0, 0}, {w, Vdp::kHeight}));
-            sp.setScale({1280.f / float(w), 960.f / float(Vdp::kHeight)});
             rt.clear(sf::Color::Black);
-            rt.draw(sp, crt.states(tex, w));
+            crt.draw(rt, tex, rgba.data(), w, sf::FloatRect({0.f, 0.f}, {1280.f, 960.f}));
             rt.display();
             if (!rt.getTexture().copyToImage().saveToFile(o.crtTest + "/" + CrtFilter::name(m) + ".png")) std::fprintf(stderr, "cannot write\n");
+        }
+        // Cost at 4K: a 2880x2160 picture drawn 30 times, then waited for.
+        sf::RenderTexture big({3840u, 2160u}), tiny({1u, 1u});
+        for (CrtFilter::Mode m : {CrtFilter::Mode::Off, CrtFilter::Mode::Scanlines, CrtFilter::Mode::Crt}) {
+            crt.setMode(m);
+            sf::Clock clock;
+            for (int i = 0; i < 30; i++) {
+                big.clear(sf::Color::Black);
+                crt.draw(big, tex, rgba.data(), w, sf::FloatRect({480.f, 0.f}, {2880.f, 2160.f}));
+                big.display();
+                // Read one pixel of it back, so the frame has to be finished.
+                sf::Sprite all(big.getTexture());
+                all.setScale({1.f / 3840.f, 1.f / 2160.f});
+                tiny.clear();
+                tiny.draw(all);
+                tiny.display();
+                (void)tiny.getTexture().copyToImage();
+            }
+            std::printf("%-9s %.1f ms a frame at 4K\n", CrtFilter::name(m), clock.getElapsedTime().asSeconds() * 1000.f / 30.f);
+            if (!big.getTexture().copyToImage().saveToFile(o.crtTest + "/" + CrtFilter::name(m) + "-4k.png")) std::fprintf(stderr, "cannot write\n");
         }
     }
     M.shutdown();
@@ -320,10 +339,25 @@ u8 readPad(const sf::RenderWindow& window) {
 
 // The largest 4:3 rectangle that fits the window, centred. The console shows
 // its 256-pixel mode across a 4:3 picture, so the picture is always 4:3.
+// How the picture is fitted to the window (F8). Tv: 4:3, the shape it had on
+// a television. Square: square pixels (8:7 for a 256 pixel wide screen), the
+// shape the art was drawn in. Integer: square pixels at the largest whole
+// multiple that fits, so every pixel is the same size.
+enum class Aspect { Tv, Square, Integer };
+Aspect g_aspect = Aspect::Tv;
+
+const char* aspectName(Aspect a) { return a == Aspect::Square ? "square" : a == Aspect::Integer ? "integer" : "tv"; }
+
 sf::FloatRect pictureRect(sf::Vector2u win) {
-    float w = float(win.x), h = float(win.y);
-    float pw = w, ph = w * 3.f / 4.f;
-    if (ph > h) { ph = h; pw = h * 4.f / 3.f; }
+    const float w = float(win.x), h = float(win.y);
+    const float srcW = float(M.vdp.width()), srcH = float(Vdp::kHeight);
+    if (g_aspect == Aspect::Integer) {
+        const float n = std::floor(std::min(w / srcW, h / srcH));
+        if (n >= 1.f) return sf::FloatRect({std::floor((w - srcW * n) / 2.f), std::floor((h - srcH * n) / 2.f)}, {srcW * n, srcH * n});
+    }
+    const float ratio = g_aspect == Aspect::Tv ? 4.f / 3.f : srcW / srcH;
+    float pw = w, ph = w / ratio;
+    if (ph > h) { ph = h; pw = h * ratio; }
     return sf::FloatRect({(w - pw) / 2.f, (h - ph) / 2.f}, {pw, ph});
 }
 
@@ -425,6 +459,8 @@ int runWindowed(const Options& o) {
         std::fprintf(stderr, "The CRT filter is not available: this graphics driver has no shader support.\n");
     }
     bool arrowsWalk = readSetting("arrows") == "walk";   // Tab
+    for (Aspect a : {Aspect::Tv, Aspect::Square, Aspect::Integer})
+        if (readSetting("aspect") == aspectName(a)) g_aspect = a;
     sf::Clock osdClock;           // a short note in the corner after F9
     std::string osd;
     std::vector<u16> frame;
@@ -469,6 +505,12 @@ int runWindowed(const Options& o) {
                 if (k->code == K::F10) {   // the extended pause menu, normally behind a button code on the title screen
                     M.wr8(0xFF09ED, M.rd8(0xFF09ED) | 2);
                     osd = "Cheats on: Enter opens the pause menu";
+                    osdClock.restart();
+                }
+                if (k->code == K::F8) {
+                    g_aspect = g_aspect == Aspect::Tv ? Aspect::Square : g_aspect == Aspect::Square ? Aspect::Integer : Aspect::Tv;
+                    writeSetting("aspect", aspectName(g_aspect));
+                    osd = g_aspect == Aspect::Tv ? "Picture: 4:3, as on a TV" : g_aspect == Aspect::Square ? "Picture: square pixels" : "Picture: square pixels, whole multiples";
                     osdClock.restart();
                 }
                 if (k->code == K::Tab) {
@@ -568,11 +610,8 @@ int runWindowed(const Options& o) {
             if (!any) holdInput = false;
         }
         if (dialog.isOpen()) {   // the game stands still under the dialog
-            sf::Sprite still(texture, sf::IntRect({0, 0}, {lastWidth, Vdp::kHeight}));
-            still.setPosition(pic.position);
-            still.setScale({pic.size.x / float(lastWidth), pic.size.y / float(Vdp::kHeight)});
             window.clear(sf::Color::Black);
-            window.draw(still, crt.states(texture, lastWidth));
+            crt.draw(window, texture, rgba.data(), lastWidth, pic);
             dialog.draw(window, pic);
             window.display();
             continue;
@@ -598,11 +637,8 @@ int runWindowed(const Options& o) {
             std::memcpy(&rgba[i * 4], &c, 4);
         }
         texture.update(rgba.data());
-        sf::Sprite sprite(texture, sf::IntRect({0, 0}, {w, Vdp::kHeight}));
-        sprite.setPosition(pic.position);
-        sprite.setScale({pic.size.x / float(w), pic.size.y / float(Vdp::kHeight)});
         window.clear(sf::Color::Black);
-        window.draw(sprite, crt.states(texture, w));
+        crt.draw(window, texture, rgba.data(), w, pic);
         if (!osd.empty() && osdClock.getElapsedTime().asSeconds() < 2.f) SaveDialog::drawNote(window, pic, osd);
         window.display();
         if (M.gameFinished()) window.close();

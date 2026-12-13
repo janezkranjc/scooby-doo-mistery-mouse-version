@@ -301,7 +301,17 @@ It was chosen over the other common shaders because it is public domain, so
 it can sit in an MIT project, and needs one pass, which `sf::Shader` handles
 directly. crt-royale is far heavier and multi-pass; crt-geom and crt-pi are
 GPL. Without shader support the filter stays off. `--crt-test DIR` renders
-the last headless frame through each setting.
+the last headless frame through each setting, at 1280x960 and at 4K, and
+prints what each costs a frame at 4K.
+
+The shader reads about forty source pixels for each pixel it writes, which
+made it a slideshow on modest graphics cards in 4K fullscreen. Two things
+keep that down. The frame is uploaded a second time as an sRGB texture, so
+the card returns linear light and the shader does no `pow` per read. And the
+shader runs at no more than five pixels a game line (1120 lines), into a
+render texture that is then scaled smoothly to the window. On an M5 Max the
+filter's own cost at 4K fell from about 1.2 ms to about 0.4 ms a frame; the
+shader itself now covers about a quarter of the pixels it did.
 
 ## Pacing
 

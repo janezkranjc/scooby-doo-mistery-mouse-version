@@ -1,4 +1,6 @@
 #include "crt.h"
+#include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -14,16 +16,16 @@ uniform vec2 inputSize;     // the part holding the picture
 uniform float hardScan, hardPix, warpX, warpY, maskDark, maskLight, shadowMask;
 uniform float brightBoost, hardBloomPix, hardBloomScan, bloomAmount, shape;
 
-float toLinear1(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
-vec3 toLinear(vec3 c) { return vec3(toLinear1(c.r), toLinear1(c.g), toLinear1(c.b)); }
 float toSrgb1(float c) { return c < 0.0031308 ? c * 12.92 : 1.055 * pow(c, 0.41666) - 0.055; }
 vec3 toSrgb(vec3 c) { return vec3(toSrgb1(c.r), toSrgb1(c.g), toSrgb1(c.b)); }
 
-// Nearest source pixel to a position plus a pixel offset, black outside the picture.
+// Nearest source pixel to a position plus a pixel offset, black outside the
+// picture. The texture is an sRGB one, so the graphics card hands it over as
+// linear light; brightBoost is applied there (as its 2.2th power).
 vec3 fetch(vec2 pos, vec2 off) {
     vec2 p = floor(pos * textureSize + off) + 0.5;
     if (p.x < 0.0 || p.y < 0.0 || p.x > inputSize.x || p.y > inputSize.y) return vec3(0.0);
-    return toLinear(brightBoost * texture2D(source, p / textureSize).rgb);
+    return brightBoost * texture2D(source, p / textureSize).rgb;
 }
 vec2 dist(vec2 pos) { pos *= textureSize; return -((pos - floor(pos)) - 0.5); }
 float gaus(float pos, float scale) { return exp2(scale * pow(abs(pos), shape)); }
@@ -139,14 +141,12 @@ std::optional<CrtFilter::Mode> CrtFilter::parse(const std::string& s) {
     return std::nullopt;
 }
 
-sf::RenderStates CrtFilter::states(const sf::Texture& texture, int inputWidth) {
-    sf::RenderStates rs;
-    if (mode_ == Mode::Off || !shader_) return rs;
+void CrtFilter::setUniforms(int inputWidth) {
     const Settings& k = mode_ == Mode::Crt ? kCrt : kScanlines;
     sf::Shader& s = *shader_;
-    s.setUniform("source", texture);
-    s.setUniform("textureSize", sf::Glsl::Vec2(sf::Vector2f(texture.getSize())));
-    s.setUniform("inputSize", sf::Glsl::Vec2(float(inputWidth), float(texture.getSize().y)));
+    s.setUniform("source", linear_);
+    s.setUniform("textureSize", sf::Glsl::Vec2(sf::Vector2f(linear_.getSize())));
+    s.setUniform("inputSize", sf::Glsl::Vec2(float(inputWidth), float(linear_.getSize().y)));
     s.setUniform("hardScan", k.hardScan);
     s.setUniform("hardPix", k.hardPix);
     s.setUniform("warpX", k.warpX);
@@ -154,11 +154,53 @@ sf::RenderStates CrtFilter::states(const sf::Texture& texture, int inputWidth) {
     s.setUniform("maskDark", k.maskDark);
     s.setUniform("maskLight", k.maskLight);
     s.setUniform("shadowMask", k.shadowMask);
-    s.setUniform("brightBoost", k.brightBoost);
+    s.setUniform("brightBoost", std::pow(k.brightBoost, 2.2f));
     s.setUniform("hardBloomPix", -1.5f);
     s.setUniform("hardBloomScan", -2.0f);
     s.setUniform("bloomAmount", k.bloomAmount);
     s.setUniform("shape", 2.0f);
-    rs.shader = &s;
-    return rs;
+}
+
+// The shader reads about forty source pixels for every pixel it writes, which
+// is too much for many graphics cards at 4K. So it runs at no more than five
+// pixels a game line, enough for the scanlines and the mask, and that picture
+// is then scaled up smoothly to the window.
+void CrtFilter::draw(sf::RenderTarget& target, const sf::Texture& texture, const std::uint8_t* rgba, int inputWidth,
+                     sf::FloatRect rect) {
+    const float lines = float(texture.getSize().y);
+    sf::Sprite plain(texture, sf::IntRect({0, 0}, {inputWidth, int(lines)}));
+    if (mode_ == Mode::Off || !shader_) {
+        plain.setPosition(rect.position);
+        plain.setScale({rect.size.x / float(inputWidth), rect.size.y / lines});
+        target.draw(plain);
+        return;
+    }
+    if (linear_.getSize() != texture.getSize() && !linear_.resize(texture.getSize(), true)) return;
+    linear_.update(rgba);
+    setUniforms(inputWidth);
+    sf::RenderStates rs;
+    rs.shader = &*shader_;
+    sf::Sprite src(linear_, sf::IntRect({0, 0}, {inputWidth, int(lines)}));
+
+    constexpr int kMaxPerLine = 5;
+    const unsigned h = unsigned(lines) * unsigned(std::clamp(int(std::ceil(rect.size.y / lines)), 1, kMaxPerLine));
+    if (float(h) >= rect.size.y) {   // small enough to filter in place
+        src.setPosition(rect.position);
+        src.setScale({rect.size.x / float(inputWidth), rect.size.y / lines});
+        target.draw(src, rs);
+        return;
+    }
+    const sf::Vector2u size{unsigned(std::lround(rect.size.x * float(h) / rect.size.y)), h};
+    if (stage_.getSize() != size) {
+        if (!stage_.resize(size)) return;
+        stage_.setSmooth(true);
+    }
+    src.setScale({float(size.x) / float(inputWidth), float(size.y) / lines});
+    stage_.clear(sf::Color::Black);
+    stage_.draw(src, rs);
+    stage_.display();
+    sf::Sprite up(stage_.getTexture());
+    up.setPosition(rect.position);
+    up.setScale({rect.size.x / float(size.x), rect.size.y / float(size.y)});
+    target.draw(up);
 }

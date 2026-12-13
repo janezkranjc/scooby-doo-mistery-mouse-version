@@ -111,6 +111,7 @@ breaks.
 | F5 | Save and load: opens the saved games dialog (see below) |
 | F10 | Cheats: adds the game's hidden room select and object mover to the pause menu (Enter). With the object mover you can put any item in your inventory |
 | F9 | CRT filter: off, scanlines, or a curved CRT screen. The choice is remembered |
+| F8 | Picture shape: 4:3 as on a TV, square pixels (the shape the art was drawn in), or square pixels at whole multiples for perfectly even, sharp pixels. The choice is remembered |
 | F11, F or Alt+Enter | Toggle fullscreen at the desktop resolution |
 | Esc | Skip: ends the line being spoken, skips the intro screens |
 | Cmd+Q (macOS), Alt+F4, or F5 then Quit | Quit |

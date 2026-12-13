@@ -20,11 +20,17 @@ public:
     static const char* name(Mode m);
     static std::optional<Mode> parse(const std::string& s);
 
-    // Render state to draw the game picture with. `inputWidth` is how much of
-    // the texture the picture uses (256 or 320 pixels).
-    sf::RenderStates states(const sf::Texture& texture, int inputWidth);
+    // Draws the game picture into `rect` of `target`. `texture` holds the
+    // frame and `rgba` the same pixels (texture-sized, four bytes a pixel);
+    // `inputWidth` is how much of it the picture uses (256 or 320 pixels).
+    void draw(sf::RenderTarget& target, const sf::Texture& texture, const std::uint8_t* rgba, int inputWidth,
+              sf::FloatRect rect);
 
 private:
+    void setUniforms(int inputWidth);
+
     std::optional<sf::Shader> shader_;
     Mode mode_ = Mode::Off;
+    sf::Texture linear_;          // the frame again, read by the shader as linear light
+    sf::RenderTexture stage_;     // the filtered picture before it is scaled up
 };
