@@ -102,8 +102,12 @@ void buildSprites() {
         out += 8;
     };
     const bool mouse = M.mouseEnabled && M.mouseActive;
-    M.vdp.firstSpriteFree = mouse;
-    if (mouse) {   // addition: with a mouse the arrow is always on screen, on top
+    // In the side-by-side layout the host draws the arrow, at the room's
+    // scale over the room and at the panel's over the panel.
+    M.pointerShown = mouse && M.widePanel;
+    M.pointerTile = R16(0xFF06E4);
+    M.vdp.firstSpriteFree = mouse && !M.widePanel;
+    if (mouse && !M.widePanel) {   // addition: with a mouse the arrow is always on screen, on top
         emit(u16(M.mouseY - 8 + 0x80), u16(0x0500 | link), R16(0xFF06E4), u16(M.mouseX - 8 + 0x80));
         link++;
     }
@@ -251,7 +255,14 @@ bool overPanelButton() {
     if (!(M.mouseEnabled && M.mouseActive) || M.mouseY < 0xA8) return false;
     return BTST(EngineFlags, 4) ? M.mouseX < 48 : M.mouseX >= 212;
 }
-bool panelButtonClicked() { return overPanelButton() && edge(4); }
+bool panelButtonClicked() { return !M.widePanel && overPanelButton() && edge(4); }
+
+// Side-by-side layout: both halves of the panel are on screen, so swapping
+// is immediate. The game's state ends up as it would after the slide.
+void swapPanelNow() {
+    BCHG(EngineFlags, 4);
+    W16(0xFF0800, BTST(EngineFlags, 4) ? 0xFF00 : 0);
+}
 
 // 0x5E4A. The original is one long routine with many cross jumps; the labels
 // below carry the addresses they correspond to.
@@ -293,7 +304,12 @@ void control() {
         if (!slide) {
             if (BTST(0xFF09DE, 2)) { if (BTST(0xFF0AB7, 0)) goto L632C; goto L6D24; }
             if (BTST(0xFF2A00, 1)) goto L632C;
-            if (edge(5) || panelButtonClicked()) {
+            if (M.widePanel) {
+                // The half under the mouse is the one in use; the pad's C
+                // button moves the pad's pointer to the other half.
+                const bool mouseOnPanel = M.mouseEnabled && M.mouseActive && M.mouseY >= 0xA8;
+                if (mouseOnPanel ? M.panelHalf != int(BTST(EngineFlags, 4)) : edge(5)) swapPanelNow();
+            } else if (edge(5) || panelButtonClicked()) {
                 if (!BTST(0xFF09DE, 2) && !BTST(0xFF2A00, 1)) panelArt(0x3034C);
                 W8(0xFF0ACB, 0x10);
                 slide = true;

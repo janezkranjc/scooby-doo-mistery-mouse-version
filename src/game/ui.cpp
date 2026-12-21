@@ -51,6 +51,16 @@ void restorePanelRows(u16 addr) {
     for (int r = 0; r < 6; r++, addr = u16(addr + 0x80)) buf = ll::dmaVram(buf, addr, 0x20);
 }
 
+// Side-by-side layout: text always goes to the left half of the panel, so
+// the host can tell the text from the panel it replaces (layout.cpp). Text
+// goes to the half not in use, so the right half is made the one in use
+// first. Call with no slide running.
+void textOnLeft() {
+    if (!M.widePanel || BTST(EngineFlags, 4)) return;
+    BSET(EngineFlags, 4);
+    W16(0xFF0800, 0xFF00);
+}
+
 void slidePanel() {   // start the 16-frame slide and wait for it
     W8(0xFF0ACB, 0x10);
     actor::spin([] { return RS8(0xFF0ACB) < 0; });
@@ -313,6 +323,7 @@ u16 savePanel() {
 void openTextBox() {
     BSET(0xFF2A00, 1);
     while (RS8(0xFF0ACB) >= 0) ll::idleFrame();
+    textOnLeft();
     const u16 addr = savePanel();
     slidePanel();
     W16(0xFF0876, addr);
@@ -344,6 +355,7 @@ void dialogue() {
     W16(0xFF06EE, 0xFFFF);
     BSET(0xFF09DE, 2);
     while (RS8(0xFF0ACB) >= 0) ll::idleFrame();
+    textOnLeft();
     BCLR(EngineFlags, 3);
     const u16 panel = panelTextAddr();
     savePanelRows(panel);
@@ -390,6 +402,7 @@ void dialogue() {
             // in the drawing loop above. Returns the line, or -1.
             auto lineAtMouse = [&](u16& rowOut) {
                 if (!M.mouseEnabled || M.mouseX < 0 || M.mouseY < 0xA8) return -1;
+                if (M.widePanel && M.panelHalf != int(BTST(EngineFlags, 4))) return -1;   // the other half
                 const int at = (M.mouseY - 0xA8) / 8;
                 u16 top = 0;
                 for (int i = 0, left = RS16(0xFF080E); left > 0 && s16(top) < 5 && i < 5; i++, left--) {

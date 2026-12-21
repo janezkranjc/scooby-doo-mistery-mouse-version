@@ -141,12 +141,12 @@ std::optional<CrtFilter::Mode> CrtFilter::parse(const std::string& s) {
     return std::nullopt;
 }
 
-void CrtFilter::setUniforms(int inputWidth) {
+void CrtFilter::setUniforms(int inputWidth, int inputHeight) {
     const Settings& k = mode_ == Mode::Crt ? kCrt : kScanlines;
     sf::Shader& s = *shader_;
     s.setUniform("source", linear_);
     s.setUniform("textureSize", sf::Glsl::Vec2(sf::Vector2f(linear_.getSize())));
-    s.setUniform("inputSize", sf::Glsl::Vec2(float(inputWidth), float(linear_.getSize().y)));
+    s.setUniform("inputSize", sf::Glsl::Vec2(float(inputWidth), float(inputHeight)));
     s.setUniform("hardScan", k.hardScan);
     s.setUniform("hardPix", k.hardPix);
     s.setUniform("warpX", k.warpX);
@@ -166,8 +166,8 @@ void CrtFilter::setUniforms(int inputWidth) {
 // pixels a game line, enough for the scanlines and the mask, and that picture
 // is then scaled up smoothly to the window.
 void CrtFilter::draw(sf::RenderTarget& target, const sf::Texture& texture, const std::uint8_t* rgba, int inputWidth,
-                     sf::FloatRect rect) {
-    const float lines = float(texture.getSize().y);
+                     int inputHeight, sf::FloatRect rect) {
+    const float lines = float(inputHeight);
     sf::Sprite plain(texture, sf::IntRect({0, 0}, {inputWidth, int(lines)}));
     if (mode_ == Mode::Off || !shader_) {
         plain.setPosition(rect.position);
@@ -177,7 +177,7 @@ void CrtFilter::draw(sf::RenderTarget& target, const sf::Texture& texture, const
     }
     if (linear_.getSize() != texture.getSize() && !linear_.resize(texture.getSize(), true)) return;
     linear_.update(rgba);
-    setUniforms(inputWidth);
+    setUniforms(inputWidth, inputHeight);
     sf::RenderStates rs;
     rs.shader = &*shader_;
     sf::Sprite src(linear_, sf::IntRect({0, 0}, {inputWidth, int(lines)}));

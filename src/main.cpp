@@ -9,6 +9,7 @@
 #include "game/script.h"
 #include "game/sound.h"
 #include "crt.h"
+#include "layout.h"
 #include "saveui.h"
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
@@ -83,12 +84,14 @@ struct Options {
     long frames = -1;           // headless: stop after this many frames
     std::string dumpDir;        // headless: write frame/RAM dumps here
     std::vector<long> dumpAt;   // frame numbers to dump
+    std::vector<std::pair<long, std::string>> pngAt;   // headless: frame -> picture as shown, with the pointer
     bool headless = false;
     bool fullscreen = false;
     bool mute = false;
     bool solve = false;         // headless: search for a way to the episode's ending
     std::vector<std::pair<long, std::string>> saveAt, loadAt;   // headless: frame -> saved game file
     std::string crt;            // --crt off|scanlines|crt; empty: the saved setting
+    std::string panel;          // --panel wide|classic; empty: the saved setting
     std::string crtTest;        // testing aid: render each filter setting into this folder
     std::string dialogTest;     // testing aid: draw the save dialog's screens into this folder
     std::string replay;         // headless: run this list of actions first (or only, without --solve)
@@ -115,6 +118,13 @@ Options parse(int argc, char** argv) {
             o.headless = true;
         }
         else if (a == "--crt") o.crt = next();
+        else if (a == "--panel") o.panel = next();
+        else if (a == "--png-at") {   // FRAME:FILE, the picture as the window shows it
+            const std::string v = next();
+            const size_t c = v.find(':');
+            o.pngAt.push_back({std::atol(v.substr(0, c).c_str()), v.substr(c + 1)});
+            o.headless = true;
+        }
         else if (a == "--crt-test") { o.crtTest = next(); o.headless = true; if (o.frames < 0) o.frames = 2400; }
         else if (a == "--dialog-test") { o.dialogTest = next(); o.headless = true; }
         else if (a == "--replay") { o.replay = next(); o.headless = true; if (o.frames < 0) o.frames = 2000000000L; }
@@ -199,13 +209,26 @@ int runHeadless(const Options& o) {
     const int perFrame = AudioMachine::kSampleRate / 60;
     if (!o.replay.empty()) autoplay::loadReplay(o.replay, o.solve);
     long solveFrom = 0; u32 lastIdle = 0; long lastIdleFrame = 0;
+    bool replaySaving = false; u32 replaySerial = 0;
+    // Testing aid: `--panel wide` runs the side-by-side layout, and then
+    // --mouse positions are picture pixels, mapped as the window maps them.
+    M.widePanel = o.panel == "wide";
+    layout::Canvas canvas;
+    int mouseCx = -1, mouseCy = -1;
     for (long n = 1; n <= o.frames; n++) {
         M.pad1 = 0;
         for (const auto& pr : o.presses) if (n >= pr.first && n < pr.first + 5) M.pad1 |= pr.second;
         M.skipRequested = false;
         for (const auto& pr : o.presses) if (n == pr.first) M.skipRequested = true;
         for (const auto& me : o.mouse) {
-            if (n == me.frame) { M.mouseEnabled = true; M.mouseMoved = true; M.mouseActive = true; M.mouseX = me.x; M.mouseY = me.y; }
+            if (n == me.frame) {
+                M.mouseEnabled = true; M.mouseMoved = true; M.mouseActive = true; M.mouseX = me.x; M.mouseY = me.y;
+                if (M.widePanel) {
+                    const layout::GamePoint g = layout::toGame(canvas, me.x, me.y, M.panelHalf);
+                    M.mouseX = g.x; M.mouseY = g.y; M.panelHalf = g.half;
+                    mouseCx = me.x; mouseCy = me.y;
+                }
+            }
             const bool held = n >= me.frame + 2 && n < me.frame + 7;
             const bool title = M.rd32(VBlankHandler) == irq::VblTitle;
             if (me.left) { if (held && !title) M.pad1 |= PadB; if (n == me.frame + 2) M.mouseLeft = true; if (n == me.frame + 7) M.mouseLeft = false; }
@@ -228,7 +251,20 @@ int runHeadless(const Options& o) {
                 std::fprintf(stderr, "solver: %s\n", autoplay::result.c_str());
                 break;
             }
-            if (autoplay::done) { std::fprintf(stderr, "solver: %s\n", autoplay::result.c_str()); break; }
+            if (autoplay::done && !replaySaving) {
+                std::fprintf(stderr, "solver: %s\n", autoplay::result.c_str());
+                if (o.solve || o.saveAt.empty()) break;
+                // Testing aid: --replay with --save-at FRAME:FILE saves the game
+                // where the replay ended (FRAME is not used), to go on from there.
+                replaySaving = true;
+                replaySerial = M.snapshotSerial;
+                M.snapshotRequested = true;
+            }
+            if (replaySaving && M.snapshotSerial != replaySerial) {
+                std::ofstream(o.saveAt[0].second, std::ios::binary).write(reinterpret_cast<const char*>(M.snapshot.data()), std::streamsize(M.snapshot.size()));
+                std::fprintf(stderr, "saved %s at frame %ld\n", o.saveAt[0].second.c_str(), n);
+                break;
+            }
             continue;
         }
         for (const auto& sv : o.saveAt) if (n == sv.first) M.snapshotRequested = true;
@@ -242,7 +278,25 @@ int runHeadless(const Options& o) {
             }
         {
             const u32 before = M.snapshotSerial;
-            stepFrame(frame);
+            if (M.widePanel || !o.pngAt.empty()) {
+                if (!M.irqMasked) irq::vblank();
+                M.runGameSlice();
+                layout::render(canvas, M.widePanel);
+                M.frameCounter++;
+                for (const auto& pa : o.pngAt)
+                    if (pa.first == n) {
+                        if (mouseCx >= 0) layout::drawPointer(canvas, mouseCx, mouseCy);
+                        sf::Image img(sf::Vector2u(unsigned(canvas.w), unsigned(canvas.h)));
+                        for (int y = 0; y < canvas.h; y++)
+                            for (int x = 0; x < canvas.w; x++) {
+                                const u32 c = Vdp::toRgba(canvas.px[size_t(y) * layout::kStride + size_t(x)]);
+                                img.setPixel({unsigned(x), unsigned(y)}, sf::Color(u8(c), u8(c >> 8), u8(c >> 16)));
+                            }
+                        if (!img.saveToFile(pa.second)) std::fprintf(stderr, "cannot write %s\n", pa.second.c_str());
+                    }
+            } else {
+                stepFrame(frame);
+            }
             if (M.snapshotSerial != before)
                 for (const auto& sv : o.saveAt)
                     if (sv.first <= n && !sv.second.empty()) { std::ofstream(sv.second, std::ios::binary).write(reinterpret_cast<const char*>(M.snapshot.data()), std::streamsize(M.snapshot.size())); std::fprintf(stderr, "saved %s at frame %ld\n", sv.second.c_str(), n); }
@@ -275,7 +329,7 @@ int runHeadless(const Options& o) {
         for (CrtFilter::Mode m : {CrtFilter::Mode::Off, CrtFilter::Mode::Scanlines, CrtFilter::Mode::Crt}) {
             crt.setMode(m);
             rt.clear(sf::Color::Black);
-            crt.draw(rt, tex, rgba.data(), w, sf::FloatRect({0.f, 0.f}, {1280.f, 960.f}));
+            crt.draw(rt, tex, rgba.data(), w, Vdp::kHeight, sf::FloatRect({0.f, 0.f}, {1280.f, 960.f}));
             rt.display();
             if (!rt.getTexture().copyToImage().saveToFile(o.crtTest + "/" + CrtFilter::name(m) + ".png")) std::fprintf(stderr, "cannot write\n");
         }
@@ -286,7 +340,7 @@ int runHeadless(const Options& o) {
             sf::Clock clock;
             for (int i = 0; i < 30; i++) {
                 big.clear(sf::Color::Black);
-                crt.draw(big, tex, rgba.data(), w, sf::FloatRect({480.f, 0.f}, {2880.f, 2160.f}));
+                crt.draw(big, tex, rgba.data(), w, Vdp::kHeight, sf::FloatRect({480.f, 0.f}, {2880.f, 2160.f}));
                 big.display();
                 // Read one pixel of it back, so the frame has to be finished.
                 sf::Sprite all(big.getTexture());
@@ -348,9 +402,11 @@ Aspect g_aspect = Aspect::Tv;
 
 const char* aspectName(Aspect a) { return a == Aspect::Square ? "square" : a == Aspect::Integer ? "integer" : "tv"; }
 
-sf::FloatRect pictureRect(sf::Vector2u win) {
+// `src` is the size of the picture in pixels: the console's screen, or the
+// side-by-side layout (layout.h), which is also shown 4:3 in the Tv shape.
+sf::FloatRect pictureRect(sf::Vector2u win, sf::Vector2i src) {
     const float w = float(win.x), h = float(win.y);
-    const float srcW = float(M.vdp.width()), srcH = float(Vdp::kHeight);
+    const float srcW = float(src.x), srcH = float(src.y);
     if (g_aspect == Aspect::Integer) {
         const float n = std::floor(std::min(w / srcW, h / srcH));
         if (n >= 1.f) return sf::FloatRect({std::floor((w - srcW * n) / 2.f), std::floor((h - srcH * n) / 2.f)}, {srcW * n, srcH * n});
@@ -366,7 +422,9 @@ void openWindow(sf::RenderWindow& window, bool fullscreen, int scale) {
         // Desktop mode: whatever resolution the display is running at.
         window.create(sf::VideoMode::getDesktopMode(), "Scooby-Doo Mystery", sf::State::Fullscreen);
     } else {
-        const unsigned h = 224u * unsigned(scale);
+        // The side-by-side layout already has the room at three times its size.
+        const unsigned h = M.widePanel ? unsigned(layout::kHeight) * unsigned(scale) / unsigned(layout::kSceneScale)
+                                       : 224u * unsigned(scale);
         window.create(sf::VideoMode({h * 4 / 3, h}), "Scooby-Doo Mystery", sf::Style::Default, sf::State::Windowed);
     }
     window.setFramerateLimit(60);
@@ -441,6 +499,8 @@ void writeSetting(const std::string& key, const std::string& value) {
 }
 
 int runWindowed(const Options& o) {
+    // Verbs and inventory side by side (F7) unless the original layout was picked.
+    M.widePanel = o.panel.empty() ? readSetting("panel") != "classic" : o.panel != "classic";
     sf::RenderWindow window;
     bool fullscreen = o.fullscreen;
     openWindow(window, fullscreen, o.scale);
@@ -448,7 +508,7 @@ int runWindowed(const Options& o) {
     std::unique_ptr<AudioStream> stream;
     if (!o.mute) { stream = std::make_unique<AudioStream>(); stream->play(); }
 
-    sf::Texture texture(sf::Vector2u{Vdp::kMaxWidth, Vdp::kHeight});
+    sf::Texture texture(sf::Vector2u{layout::kStride, layout::kMaxHeight});
     texture.setSmooth(false);
 
     CrtFilter crt;
@@ -463,8 +523,9 @@ int runWindowed(const Options& o) {
         if (readSetting("aspect") == aspectName(a)) g_aspect = a;
     sf::Clock osdClock;           // a short note in the corner after F9
     std::string osd;
-    std::vector<u16> frame;
-    std::vector<std::uint8_t> rgba(size_t(Vdp::kMaxWidth) * Vdp::kHeight * 4);
+    layout::Canvas canvas;
+    std::vector<std::uint8_t> rgba(size_t(layout::kStride) * layout::kMaxHeight * 4);
+    int mouseCx = -1, mouseCy = -1;   // the mouse in picture pixels, or -1 when it is outside
 
     // Saved games: F5 opens the dialog. In the game it first asks the game
     // thread for a snapshot, which only arrives while the player has control.
@@ -472,12 +533,11 @@ int runWindowed(const Options& o) {
     int snapshotWait = 0;         // frames left to wait for that snapshot
     u32 snapshotSeen = 0;
     bool holdInput = false;       // after the dialog closes, until every button is let go
-    int lastWidth = 256;
 
     bool escPressed = false;
     while (window.isOpen()) {
         bool toggle = false;
-        const sf::FloatRect eventPic = pictureRect(window.getSize());
+        const sf::FloatRect eventPic = pictureRect(window.getSize(), {canvas.w, canvas.h});
         while (const std::optional event = window.pollEvent()) {
             if (event->is<sf::Event::Closed>()) window.close();
             if (dialog.isOpen()) {   // the dialog takes all input while it is up
@@ -511,6 +571,12 @@ int runWindowed(const Options& o) {
                     g_aspect = g_aspect == Aspect::Tv ? Aspect::Square : g_aspect == Aspect::Square ? Aspect::Integer : Aspect::Tv;
                     writeSetting("aspect", aspectName(g_aspect));
                     osd = g_aspect == Aspect::Tv ? "Picture: 4:3, as on a TV" : g_aspect == Aspect::Square ? "Picture: square pixels" : "Picture: square pixels, whole multiples";
+                    osdClock.restart();
+                }
+                if (k->code == K::F7) {
+                    M.widePanel = !M.widePanel;
+                    writeSetting("panel", M.widePanel ? "wide" : "classic");
+                    osd = M.widePanel ? "Panel: verbs and inventory side by side" : "Panel: as on the console";
                     osdClock.restart();
                 }
                 if (k->code == K::Tab) {
@@ -553,7 +619,7 @@ int runWindowed(const Options& o) {
         if (!window.isOpen()) break;
 
         const sf::Vector2u ws = window.getSize();
-        const sf::FloatRect pic = pictureRect(ws);
+        const sf::FloatRect pic = pictureRect(ws, {canvas.w, canvas.h});
         // Draw in window pixels so resizing never stretches the picture.
         window.setView(sf::View(sf::FloatRect({0.f, 0.f}, {float(ws.x), float(ws.y)})));
 
@@ -568,9 +634,14 @@ int runWindowed(const Options& o) {
             const float fy = (float(mp.y) - pic.position.y) / pic.size.y;
             const bool inside = fx >= 0.f && fy >= 0.f && fx < 1.f && fy < 1.f && window.hasFocus();
             const bool title = M.rd32(VBlankHandler) == irq::VblTitle;
+            mouseCx = mouseCy = -1;
             if (inside) {
-                const int gx = int(fx * float(M.vdp.width())), gy = int(fy * 224.f);
-                if (gx != M.mouseX || gy != M.mouseY) { M.mouseMoved = true; M.mouseActive = true; }
+                mouseCx = int(fx * float(canvas.w));
+                mouseCy = int(fy * float(canvas.h));
+                const layout::GamePoint g = layout::toGame(canvas, mouseCx, mouseCy, M.panelHalf);
+                const int gx = g.x, gy = g.y;
+                if (gx != M.mouseX || gy != M.mouseY || g.half != M.panelHalf) { M.mouseMoved = true; M.mouseActive = true; }
+                M.panelHalf = g.half;
                 if (M.mouseX >= 0 && (sf::Mouse::isButtonPressed(sf::Mouse::Button::Left) || sf::Mouse::isButtonPressed(sf::Mouse::Button::Right)))
                     M.mouseActive = true;   // a click takes control back from the arrow keys
                 M.mouseX = gx; M.mouseY = gy; M.mouseEnabled = true;
@@ -611,7 +682,7 @@ int runWindowed(const Options& o) {
         }
         if (dialog.isOpen()) {   // the game stands still under the dialog
             window.clear(sf::Color::Black);
-            crt.draw(window, texture, rgba.data(), lastWidth, pic);
+            crt.draw(window, texture, rgba.data(), canvas.w, canvas.h, pic);
             dialog.draw(window, pic);
             window.display();
             continue;
@@ -622,7 +693,10 @@ int runWindowed(const Options& o) {
             lastPad = M.pad1;
         }
         if (escPressed) { M.skipRequested = true; M.skipLine = true; escPressed = false; }
-        stepFrame(frame);
+        if (!M.irqMasked) irq::vblank();
+        M.runGameSlice();
+        layout::render(canvas, M.widePanel);
+        M.frameCounter++;
         M.skipRequested = false;
         M.skipLine = false;
         if (snapshotWait > 0) {
@@ -630,16 +704,20 @@ int runWindowed(const Options& o) {
             else if (--snapshotWait == 0) M.snapshotRequested = false;   // a cutscene is running: no saving now
         }
 
-        const int w = M.vdp.width();
-        lastWidth = w;
-        for (size_t i = 0; i < frame.size(); i++) {
-            const u32 c = Vdp::toRgba(frame[i]);
-            std::memcpy(&rgba[i * 4], &c, 4);
-        }
+        if (mouseCx >= 0) layout::drawPointer(canvas, mouseCx, mouseCy);
+        for (int y = 0; y < canvas.h; y++)
+            for (int x = 0; x < canvas.w; x++) {
+                const size_t i = size_t(y) * layout::kStride + size_t(x);
+                const u32 c = Vdp::toRgba(canvas.px[i]);
+                std::memcpy(&rgba[i * 4], &c, 4);
+            }
         texture.update(rgba.data());
+        // The picture's size can change with this frame (into or out of the
+        // side-by-side layout), so fit it again.
+        const sf::FloatRect shown = pictureRect(ws, {canvas.w, canvas.h});
         window.clear(sf::Color::Black);
-        crt.draw(window, texture, rgba.data(), w, pic);
-        if (!osd.empty() && osdClock.getElapsedTime().asSeconds() < 2.f) SaveDialog::drawNote(window, pic, osd);
+        crt.draw(window, texture, rgba.data(), canvas.w, canvas.h, shown);
+        if (!osd.empty() && osdClock.getElapsedTime().asSeconds() < 2.f) SaveDialog::drawNote(window, shown, osd);
         window.display();
         if (M.gameFinished()) window.close();
     }

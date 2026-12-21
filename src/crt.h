@@ -22,12 +22,13 @@ public:
 
     // Draws the game picture into `rect` of `target`. `texture` holds the
     // frame and `rgba` the same pixels (texture-sized, four bytes a pixel);
-    // `inputWidth` is how much of it the picture uses (256 or 320 pixels).
+    // `inputWidth` and `inputHeight` are how much of it the picture uses,
+    // from its top left corner.
     void draw(sf::RenderTarget& target, const sf::Texture& texture, const std::uint8_t* rgba, int inputWidth,
-              sf::FloatRect rect);
+              int inputHeight, sf::FloatRect rect);
 
 private:
-    void setUniforms(int inputWidth);
+    void setUniforms(int inputWidth, int inputHeight);
 
     std::optional<sf::Shader> shader_;
     Mode mode_ = Mode::Off;

@@ -73,8 +73,8 @@ You can also name the file yourself:
 On Windows that is `build\scooby.exe "C:\path\to\rom.md"`, or drag the ROM
 file onto `scooby.exe`.
 
-Options: `--crt off|scanlines|crt` picks the filter, `--fullscreen` starts in fullscreen, `--scale N` sets the window
-size, `--mute` turns sound off. The picture is always shown 4:3 and centred,
+Options: `--crt off|scanlines|crt` picks the filter, `--panel wide|classic` picks the panel layout,
+`--fullscreen` starts in fullscreen, `--scale N` sets the window size, `--mute` turns sound off. The picture is always shown 4:3 and centred,
 with black bars where the display is wider.
 
 ### If something goes wrong
@@ -101,7 +101,7 @@ breaks.
 | Left click | Pick a verb, or use the chosen verb on an object. With no verb chosen, walk to the clicked spot |
 | Right click | On a hotspot, run its suggested verb. Elsewhere, drop the chosen verb |
 | In conversations | Point at a line and click it to say it |
-| Click the panel's arrow button, middle click, or D | Swap the verb panel and the inventory |
+| Click the panel's arrow button, middle click, or D | Swap the verb panel and the inventory (in the original layout; side by side, D moves the pad's pointer between them) |
 | Title menus | Point at an option and click it. On the password screen click letters and commands, click in the password to move the caret, right click to go back |
 | Sound test | Mouse wheel picks the tune, left click plays, middle click stops. Click the line at the bottom, or right click, to leave. On the pad: arrows pick, B plays, C stops, A leaves |
 | Arrow keys | Move the pointer, or walk Shaggy directly after Tab. They take over from the mouse until you move or click it |
@@ -110,6 +110,7 @@ breaks.
 | Enter | Start: confirm in menus, pause in game |
 | F5 | Save and load: opens the saved games dialog (see below) |
 | F10 | Cheats: adds the game's hidden room select and object mover to the pause menu (Enter). With the object mover you can put any item in your inventory |
+| F7 | Panel layout: verbs and inventory side by side, the room at 3x and the panel at 2x, or the original sliding panel. The choice is remembered |
 | F9 | CRT filter: off, scanlines, or a curved CRT screen. The choice is remembered |
 | F8 | Picture shape: 4:3 as on a TV, square pixels (the shape the art was drawn in), or square pixels at whole multiples for perfectly even, sharp pixels. The choice is remembered |
 | F11, F or Alt+Enter | Toggle fullscreen at the desktop resolution |

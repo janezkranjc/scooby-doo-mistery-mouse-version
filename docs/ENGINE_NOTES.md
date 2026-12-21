@@ -313,6 +313,34 @@ render texture that is then scaled smoothly to the window. On an M5 Max the
 filter's own cost at 4K fell from about 1.2 ms to about 0.4 ms a frame; the
 shader itself now covers about a quarter of the pixels it did.
 
+## Side-by-side panel
+
+An addition, on by default and switched with F7 (`src/layout.cpp`). The
+panel's tile map is 512 pixels wide: verbs in columns 0-26, the swap button
+across 27-36, the inventory and its page arrows in 38-60. The console shows
+256 pixels of it and slides between the halves. The side-by-side layout
+draws the room (lines 0-167) at three times its size, 768x504, and under it
+the panel lines at twice theirs, once with each half's scroll, keeping
+columns 2-26 and 38-60: 384 pixels, 768 at 2x, so the swap button is left
+out and the picture is 768x616. Sprites are drawn only into the half the
+game has scrolled in. Conversations, text boxes and the arena's energy bars
+need a whole half, so while one is up the panel shows the half the game has
+scrolled in, alone and centred. Text is always put in the left half (before
+a conversation or text box the right half is made the one in use), so the
+layout can tell the text from the panel; a slide is shown as where it ends.
+
+The game state stays as the original keeps it, so saved games work in both
+layouts. The half under the mouse becomes the one in use at once (bit 4 of
+0xFF09DC and the panel scroll at 0xFF0800 set as at the end of a slide).
+The host draws
+the mouse arrow (`Machine::pointerShown`), at the room's scale over the room
+and at the panel's over the panel, each on its own pixel grid.
+
+Headless runs use the original layout unless given `--panel wide`; then
+`--mouse` positions are picture pixels, and `--png-at FRAME:FILE` saves the
+picture as the window shows it. `--replay LIST --save-at 0:FILE` saves the
+game where the replay ends, to load with `--load-at` and go on by mouse.
+
 ## Pacing
 
 The bulk routines (`lzssDecode`, `packbitsDecode`, VRAM copies and fills,

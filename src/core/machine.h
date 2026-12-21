@@ -43,6 +43,15 @@ public:
     bool walkRequest = false;
     int walkX = 0, walkY = 0;
     int walkObject = 0;             // script object under the pointer at the click, or 0
+    // Side-by-side panel layout (an addition, see layout.h): verbs and
+    // inventory are both on screen under the room at 3x. `panelHalf`
+    // is the half the mouse is over, 0 verbs or 1 inventory, while it is on
+    // the panel. The host draws the mouse arrow itself in this layout, when
+    // the frame work sets `pointerShown`, with the arrow's pattern word.
+    bool widePanel = false;
+    int panelHalf = 0;
+    bool pointerShown = false;
+    u16 pointerTile = 0;
     // The 68000's interrupt mask is up: frames handed back meanwhile pass
     // without the frame interrupt (see ll::IrqMask).
     bool irqMasked = false;

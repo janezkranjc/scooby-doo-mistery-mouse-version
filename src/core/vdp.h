@@ -26,6 +26,10 @@ public:
     // The first sprite in the list costs nothing against those limits. The
     // port's mouse pointer goes there, so it never cuts the game's sprites.
     bool firstSpriteFree = false;
+    // Used by the side-by-side panel layout, which draws the panel twice:
+    // leave the sprites out, and skip the left column blanking.
+    bool spritesOff = false;
+    bool noLeftBlank = false;
 
     void reset();
 
@@ -47,6 +51,11 @@ public:
     void renderLine(int y, uint16_t* out);
 
     static uint32_t toRgba(uint16_t c9);
+
+    // Draws one sprite (pattern attribute word `attr`, `wc` x `hc` cells) with
+    // its top left corner at (x, y) of `out`, each pixel as a `scale` square.
+    void drawSprite(uint16_t* out, int stride, int outW, int outH, int x, int y, uint16_t attr, int wc, int hc,
+                    int scale) const;
 
 private:
     struct Px { uint8_t color; uint8_t pri; };   // color = palette index 0..63, 0 in low nibble = transparent

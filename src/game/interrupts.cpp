@@ -95,11 +95,14 @@ void vblank() {
 // line, points both planes at the panel's tile map, zeroes vertical scroll
 // and applies the panel's horizontal scroll. The window height for the
 // dialogue text is then restored.
+bool panelSplit() {
+    if (M.irqMasked) return false;   // masked like the frame interrupt (ll::IrqMask)
+    if (!(M.vdp.reg[0] & 0x10)) return false;
+    return R32(HBlankHandler) == HblSplit;
+}
+
 void beforeLine(int y) {
-    if (y != 168) return;
-    if (M.irqMasked) return;   // masked like the frame interrupt (ll::IrqMask)
-    if (!(M.vdp.reg[0] & 0x10)) return;
-    if (R32(HBlankHandler) != HblSplit) return;
+    if (y != 168 || !panelSplit()) return;
     M.vdp.vsram[0] = 0;
     M.vdp.vsram[1] = 0;
     M.vdp.regWord(0x8228);
