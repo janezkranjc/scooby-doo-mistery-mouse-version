@@ -101,6 +101,7 @@ breaks.
 | Left click | Pick a verb, or use the chosen verb on an object. With no verb chosen, walk to the clicked spot |
 | Right click | On a hotspot, run its suggested verb. Elsewhere, drop the chosen verb |
 | In conversations | Point at a line and click it to say it |
+| Mouse wheel | Turn the inventory's pages, like its arrows |
 | Click the panel's arrow button, middle click, or D | Swap the verb panel and the inventory (in the original layout; side by side, D moves the pad's pointer between them) |
 | Title menus | Point at an option and click it. On the password screen click letters and commands, click in the password to move the caret, right click to go back |
 | Sound test | Mouse wheel picks the tune, left click plays, middle click stops. Click the line at the bottom, or right click, to leave. On the pad: arrows pick, B plays, C stops, A leaves |

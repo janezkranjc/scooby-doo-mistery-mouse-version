@@ -97,7 +97,7 @@ struct Options {
     std::string replay;         // headless: run this list of actions first (or only, without --solve)
     std::string wav;            // headless: write the rendered sound here
     std::string scriptTrace;    // headless: log every executed script instruction here
-    struct MouseEv { long frame; int x, y; bool left, right; };
+    struct MouseEv { long frame; int x, y; bool left, right; int wheel; };
     std::vector<MouseEv> mouse;                 // headless: pointer events
     std::vector<std::pair<long, u8>> presses;   // headless: frame -> pad bits held for 5 frames
 };
@@ -143,14 +143,14 @@ Options parse(int argc, char** argv) {
             std::string s = next(); size_t p = 0;
             while (p < s.size()) { size_t q = s.find(',', p); if (q == std::string::npos) q = s.size(); o.dumpAt.push_back(std::atol(s.substr(p, q - p).c_str())); p = q + 1; }
         } else if (a == "--mouse") {
-            // e.g. 14600:130:60,14700:100:120:L
+            // e.g. 14600:130:60,14700:100:120:L (L or R click, U or D one wheel notch)
             std::string s = next(); size_t p = 0;
             while (p < s.size()) {
                 size_t q = s.find(',', p); if (q == std::string::npos) q = s.size();
                 const std::string item = s.substr(p, q - p);
                 long f = 0; int x = 0, y = 0; char c = 0;
                 std::sscanf(item.c_str(), "%ld:%d:%d:%c", &f, &x, &y, &c);
-                o.mouse.push_back({f, x, y, c == 'L', c == 'R'});
+                o.mouse.push_back({f, x, y, c == 'L', c == 'R', c == 'U' ? 1 : c == 'D' ? -1 : 0});
                 p = q + 1;
             }
         } else if (a == "--press") {
@@ -223,6 +223,7 @@ int runHeadless(const Options& o) {
         for (const auto& me : o.mouse) {
             if (n == me.frame) {
                 M.mouseEnabled = true; M.mouseMoved = true; M.mouseActive = true; M.mouseX = me.x; M.mouseY = me.y;
+                M.mouseWheel += me.wheel;
                 if (M.widePanel) {
                     const layout::GamePoint g = layout::toGame(canvas, me.x, me.y, M.panelHalf);
                     M.mouseX = g.x; M.mouseY = g.y; M.panelHalf = g.half;
