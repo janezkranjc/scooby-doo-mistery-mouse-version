@@ -23,6 +23,12 @@ if(MSVC)
   set(SFML_USE_STATIC_STD_LIBS ON CACHE BOOL "" FORCE)
 endif()
 
+# With MinGW, link its C, C++ and thread runtimes statically for the same reason.
+if(MINGW)
+  set(SFML_USE_STATIC_STD_LIBS ON CACHE BOOL "" FORCE)
+  add_link_options(-static -static-libgcc -static-libstdc++)
+endif()
+
 # Use an installed SFML 3 if there is one, otherwise download and build it.
 find_package(SFML 3 QUIET COMPONENTS Graphics Window Audio System)
 if(NOT SFML_FOUND)
@@ -61,7 +67,7 @@ target_include_directories(engine PUBLIC src)
 target_link_libraries(engine PUBLIC soundcores)
 target_compile_options(engine PRIVATE ${WARN_FLAGS})
 
-add_executable(scooby src/main.cpp src/saveui.cpp src/crt.cpp)
+add_executable(scooby src/main.cpp src/saveui.cpp src/crt.cpp src/layout.cpp)
 target_link_libraries(scooby PRIVATE engine SFML::Graphics SFML::Window SFML::Audio SFML::System)
 target_compile_options(scooby PRIVATE ${WARN_FLAGS})
 

@@ -597,6 +597,24 @@ bool clickWalk(int x, int y, int object) {
     return intoHotspot;
 }
 
+bool returnToFloor() {
+    int x, y;
+    if (!room::leadOffFloor(x, y)) return false;
+    // A straight walk (the flag at 0xFF2A00 bit 4 skips the route search):
+    // the outline between him and the floor would block any other.
+    const u8 savedDirect = R8(0xFF2A00);
+    BSET(0xFF2A00, 4);
+    const u32 savedPc = vm::pc;
+    W16(0xFFFFF0, 0); W16(0xFFFFF2, 0);   // wait for the walk, as clickWalk does
+    vm::pc = 0xFFFFF0;
+    BSET(EngineFlags, 7);
+    walkLeadTo(u16(x), u16(y), 1, 0);
+    BCLR(EngineFlags, 7);
+    vm::pc = savedPc;
+    W8(0xFF2A00, u8((R8(0xFF2A00) & ~0x10) | (savedDirect & 0x10)));
+    return true;
+}
+
 u16 standOffset(u32 base, u16 index, u16* yOffset) {
     u32 p = base + s16(R16(base + s16(u16(index * 2 + R16(base + 2)))));
     while (R16(p) != 2) p += 4;

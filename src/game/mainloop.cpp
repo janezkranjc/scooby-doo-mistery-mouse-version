@@ -297,6 +297,26 @@ u16 carriedCount() {
     return n;
 }
 
+// The inventory's page arrows (from the loop below).
+void inventoryPageDown() {
+    const u16 count = carriedCount();
+    if (count && u16((count - 1) >> 2) != R16(0xFF06EC)) {
+        W16(0xFF06EC, u16(R16(0xFF06EC) + 1));
+        ui::setArrowDown(1);
+        ui::redrawInventory();
+    }
+    ui::updatePageArrows();
+}
+
+void inventoryPageUp() {
+    if (R16(0xFF06EC) != 0) {
+        W16(0xFF06EC, u16(R16(0xFF06EC) - 1));
+        ui::setArrowUp(1);
+        ui::redrawInventory();
+    }
+    ui::updatePageArrows();
+}
+
 // What the pointer is over: 0 nothing, 2 the companion, 3 and up an object.
 u16 pointerTarget() {
     const s16 px = s16(R16(CursorX) + R16(CameraX)), py = s16(R16(CursorY) + R16(CameraY));
@@ -364,7 +384,7 @@ void adventureLoop() {
 // One run of the original loop, until something restarts it.
 static void adventurePass() {
     for (;;) {
-        if (!BTST(EngineFlags, 7)) { savestate::atIdle(); autoplay::idle(); }
+        if (!BTST(EngineFlags, 7)) { savestate::atIdle(); if (M.floorFix) actor::returnToFloor(); autoplay::idle(); }
         actor::objectTicks();
         if (BTST(EngineFlags, 7)) {
             performAction();
@@ -413,12 +433,21 @@ static void adventurePass() {
         }
 
         if (!BTST(EngineFlags, 3)) {
+            M.mouseWheel = 0;
             if (walkOnTrigger()) continue;
             actor::update();
             ll::idleFrame();   // the original spins this loop between interrupts
             continue;
         }
 
+        // Addition: the mouse wheel turns the inventory's pages, as its
+        // arrows do. Notches turned while the pointer is put away are dropped.
+        if (M.mouseWheel != 0) {
+            const int notches = M.mouseWheel;
+            M.mouseWheel = 0;
+            if (notches > 0) inventoryPageUp();
+            else inventoryPageDown();
+        }
         if (M.walkRequest) {
             M.walkRequest = false;
             const bool aimed = actor::clickWalk(M.walkX, M.walkY, M.walkObject);
@@ -455,22 +484,8 @@ static void adventurePass() {
                 if (!BTST(0xFF09DE, 0)) W16(0xFF06AE, 0);
                 else W16(0xFF06B6, 0);
                 if (!BTST(PadState, 4)) {
-                    if (cell == 10) {
-                        const u16 count = carriedCount();
-                        if (count && u16((count - 1) >> 2) != R16(0xFF06EC)) {
-                            W16(0xFF06EC, u16(R16(0xFF06EC) + 1));
-                            ui::setArrowDown(1);
-                            ui::redrawInventory();
-                        }
-                        ui::updatePageArrows();
-                    } else {
-                        if (R16(0xFF06EC) != 0) {
-                            W16(0xFF06EC, u16(R16(0xFF06EC) - 1));
-                            ui::setArrowUp(1);
-                            ui::redrawInventory();
-                        }
-                        ui::updatePageArrows();
-                    }
+                    if (cell == 10) inventoryPageDown();
+                    else inventoryPageUp();
                 }
                 settle = true;
             } else {   // an inventory cell

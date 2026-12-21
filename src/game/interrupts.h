@@ -15,6 +15,7 @@ enum : u32 {
 
 void vblank();            // run once per presented frame, before the game slice
 void beforeLine(int y);   // run by the renderer before each scan line
+bool panelSplit();        // whether beforeLine switches to the verb panel at line 168 this frame
 void updateScroll();      // 0xFA78
 
 }  // namespace irq

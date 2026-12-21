@@ -151,7 +151,7 @@ void Vdp::renderLine(int y, uint16_t* out) {
     planeLine(y, true, a, w);
     int wx0, wx1;
     if (windowSpan(y, w, wx0, wx1)) windowLine(y, a, w, wx0, wx1);
-    spriteLine(y, s, w);
+    if (!spritesOff) spriteLine(y, s, w);
 
     for (int x = 0; x < w; x++) {
         // Lowest to highest: backdrop, B low, A low, sprite low, B high, A high, sprite high.
@@ -164,7 +164,7 @@ void Vdp::renderLine(int y, uint16_t* out) {
         put(b[x], true); put(a[x], true); put(s[x], true);
         out[x] = opaque ? cram[c & 63] : backdrop;
     }
-    if (reg[0] & 0x20) std::fill(out, out + 8, backdrop);   // left column blanking
+    if ((reg[0] & 0x20) && !noLeftBlank) std::fill(out, out + 8, backdrop);   // left column blanking
 }
 
 void Vdp::renderFrame(std::vector<uint16_t>& out, const std::function<void(int)>& onLine) {
@@ -173,4 +173,23 @@ void Vdp::renderFrame(std::vector<uint16_t>& out, const std::function<void(int)>
         if (onLine) onLine(y);
         renderLine(y, &out[size_t(y) * kMaxWidth]);
     }
+}
+
+void Vdp::drawSprite(uint16_t* out, int stride, int outW, int outH, int x, int y, uint16_t attr, int wc, int hc,
+                     int scale) const {
+    const bool hf = attr & 0x800, vf = attr & 0x1000;
+    const int pal = ((attr >> 13) & 3) << 4;
+    for (int row = 0; row < hc * 8; row++)
+        for (int col = 0; col < wc * 8; col++) {
+            const int c = hf ? wc * 8 - 1 - col : col, r = vf ? hc * 8 - 1 - row : row;
+            const int tile = ((attr & 0x7FF) + (c >> 3) * hc + (r >> 3)) & 0x7FF;
+            const uint8_t b = vram[(tile * 32 + (r & 7) * 4 + ((c & 7) >> 1)) & 0xFFFF];
+            const uint8_t p = (c & 1) ? (b & 15) : (b >> 4);
+            if (!p) continue;
+            for (int dy = 0; dy < scale; dy++)
+                for (int dx = 0; dx < scale; dx++) {
+                    const int px = x + col * scale + dx, py = y + row * scale + dy;
+                    if (px >= 0 && py >= 0 && px < outW && py < outH) out[size_t(py) * stride + px] = cram[(pal | p) & 63];
+                }
+        }
 }
