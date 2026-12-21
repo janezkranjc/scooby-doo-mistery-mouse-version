@@ -536,6 +536,14 @@ int runWindowed(const Options& o) {
     bool holdInput = false;       // after the dialog closes, until every button is let go
 
     bool escPressed = false;
+    // Space pauses everything, cutscenes and music included: the game is
+    // simply not stepped and the sound stream stops pulling samples.
+    bool paused = false;
+    auto setPaused = [&](bool p) {
+        if (p == paused) return;
+        paused = p;
+        if (stream) { if (paused) stream->pause(); else stream->play(); }
+    };
     while (window.isOpen()) {
         bool toggle = false;
         const sf::FloatRect eventPic = pictureRect(window.getSize(), {canvas.w, canvas.h});
@@ -546,6 +554,7 @@ int runWindowed(const Options& o) {
                 continue;
             }
             if (const auto* k5 = event->getIf<sf::Event::KeyPressed>(); k5 && k5->code == sf::Keyboard::Key::F5 && snapshotWait == 0) {
+                setPaused(false);   // the snapshot needs the game to run on to its idle point
                 if (M.rd32(VBlankHandler) == irq::VblTitle) {
                     dialog.open({});              // menus: loading only
                 } else {
@@ -561,7 +570,8 @@ int runWindowed(const Options& o) {
             if (const auto* k = event->getIf<sf::Event::KeyPressed>()) {
                 noteKey(k->code, true);
                 using K = sf::Keyboard::Key;
-                if (k->code == K::Escape) escPressed = true;   // skips, as in the classic adventures; never quits
+                if (k->code == K::Space) setPaused(!paused);
+                if (k->code == K::Escape && !paused) escPressed = true;   // skips, as in the classic adventures; never quits
                 if (k->code == K::F11 || k->code == K::F || (k->code == K::Enter && k->alt)) toggle = true;
                 if (k->code == K::F10) {   // the extended pause menu, normally behind a button code on the title screen
                     M.wr8(0xFF09ED, M.rd8(0xFF09ED) | 2);
@@ -685,6 +695,13 @@ int runWindowed(const Options& o) {
             window.clear(sf::Color::Black);
             crt.draw(window, texture, rgba.data(), canvas.w, canvas.h, pic);
             dialog.draw(window, pic);
+            window.display();
+            continue;
+        }
+        if (paused) {   // the last frame stands, with a note, until Space again
+            window.clear(sf::Color::Black);
+            crt.draw(window, texture, rgba.data(), canvas.w, canvas.h, pic);
+            SaveDialog::drawNote(window, pic, "Paused - press Space to continue");
             window.display();
             continue;
         }

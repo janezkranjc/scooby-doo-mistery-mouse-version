@@ -109,6 +109,7 @@ breaks.
 | Tab | Switch the arrow keys between moving the pointer and walking. The choice is remembered |
 | A / S / D, or Z / X / C | Pad buttons A / B / C |
 | Enter | Start: confirm in menus, pause in game |
+| Space | Pause and resume the game and its music, also during cutscenes |
 | F5 | Save and load: opens the saved games dialog (see below) |
 | F10 | Cheats: adds the game's hidden room select and object mover to the pause menu (Enter). With the object mover you can put any item in your inventory |
 | F7 | Panel layout: verbs and inventory side by side, the room at 3x and the panel at 2x, or the original sliding panel. The choice is remembered |
