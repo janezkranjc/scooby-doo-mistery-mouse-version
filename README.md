@@ -78,6 +78,18 @@ Options: `--crt off|scanlines|crt` picks the filter, `--panel wide|classic` pick
 `--fullscreen` starts in fullscreen, `--scale N` sets the window size, `--mute` turns sound off. The picture is always shown 4:3 and centred,
 with black bars where the display is wider.
 
+### Building for Windows on Linux
+
+With MinGW-w64 installed (`sudo pacman -S mingw-w64-gcc` on Arch,
+`sudo apt install g++-mingw-w64-x86-64-posix` on Debian and Ubuntu):
+
+```bash
+cmake -S . -B build-windows -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-windows --parallel
+```
+
+`build-windows/scooby.exe` runs on Windows 10 and 11 without any DLLs beside it.
+
 ### If something goes wrong
 
 | Message | Meaning |
