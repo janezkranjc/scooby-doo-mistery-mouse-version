@@ -287,6 +287,39 @@ The F5 dialog is drawn by the host over the frozen picture
 `--dialog-test DIR` renders its screens to PNG files, and `--save-at
 FRAME:FILE` and `--load-at FRAME:FILE` exercise saving and loading headless.
 
+### Keeping the lead on the floor
+
+Walkable floor is drawn in the collision map as an outline, and everything
+outside that outline is free as well. Some verbs walk the lead to a spot
+set for each object that lies outside the outline: LOOK at the Lobby's
+picture takes him up to the wall at (354,55). Scripted walks ignore the
+pad's collision, so nothing stops him. Afterwards the outline keeps him out:
+the pad and clicks only move him around the outside. Random pad walking
+(8 runs of 40,000 frames across 15 rooms) never got him out. Random clicks
+did, every time through a verb.
+
+`room::currentFloor` splits the room's free pixels (pad collision mask
+0x7FFF) into 4-connected areas. It works them out again only when the room or
+its collision map changes. The floor is the largest area that does not reach
+the top row, since the outside always does. `room::leadOffFloor` finds the
+lead in another area, or on the outline next to one, and gives the nearest
+floor pixel with 2 pixels of floor around it. It leaves him alone on a wall
+pixel with no free pixel within 8 (scripts seat or hide him like that) and
+in rooms with no outline.
+
+- At the adventure loop's idle point, once an action has finished,
+  `actor::returnToFloor` walks him straight back there. Bit 4 of 0xFF2A00
+  skips the route search, which the outline would block. The verb's own walk
+  and animation play out as in the original first.
+- After a saved game is applied, `room::putBackOnFloor` puts him there at
+  once and redraws the room around him (`restorePanel`). This rescues saves
+  made outside the floor.
+
+Both are switched by `M.floorFix` (F6, the `floorfix` setting, `--floor-fix
+on|off`), on by default. The companion's walks ignore the outline, so he is not moved. Both scripted
+playthroughs still reach their endings. At every idle point the check found
+the lead on the floor already, so it never interferes with them.
+
 ## CRT filter
 
 An addition. `src/crt.cpp` is a single-pass GLSL 1.20 fragment shader: a

@@ -1,6 +1,7 @@
 #include "savestate.h"
 #include "../core/machine.h"
 #include "addr.h"
+#include "room.h"
 #include <cstring>
 
 namespace savestate {
@@ -73,7 +74,9 @@ bool apply(const std::vector<u8>& d) {
 
 void atIdle() {
     if (!M.loadData.empty()) {
-        apply(M.loadData);
+        // Saved games made after wandering outside the room's outline would
+        // otherwise load with no way back.
+        if (apply(M.loadData) && M.floorFix) room::putBackOnFloor();
         M.loadData.clear();
     }
     if (M.snapshotRequested) {

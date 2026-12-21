@@ -74,6 +74,7 @@ On Windows that is `build\scooby.exe "C:\path\to\rom.md"`, or drag the ROM
 file onto `scooby.exe`.
 
 Options: `--crt off|scanlines|crt` picks the filter, `--panel wide|classic` picks the panel layout,
+`--floor-fix on|off` turns the floor fix (F6) on or off,
 `--fullscreen` starts in fullscreen, `--scale N` sets the window size, `--mute` turns sound off. The picture is always shown 4:3 and centred,
 with black bars where the display is wider.
 
@@ -112,6 +113,7 @@ breaks.
 | Space | Pause and resume the game and its music, also during cutscenes |
 | F5 | Save and load: opens the saved games dialog (see below) |
 | F10 | Cheats: adds the game's hidden room select and object mover to the pause menu (Enter). With the object mover you can put any item in your inventory |
+| F6 | Floor fix: Shaggy steps back onto the floor when an action leaves him outside it (see below), or off, as on the console. The choice is remembered |
 | F7 | Panel layout: verbs and inventory side by side, the room at 3x and the panel at 2x, or the original sliding panel. The choice is remembered |
 | F9 | CRT filter: off, scanlines, or a curved CRT screen. The choice is remembered |
 | F8 | Picture shape: 4:3 as on a TV, square pixels (the shape the art was drawn in), or square pixels at whole multiples for perfectly even, sharp pixels. The choice is remembered |
@@ -133,6 +135,11 @@ You can save whenever you have control of the characters, not in the middle
 of a cutscene or conversation; F5 does nothing then. On the title screens F5
 opens the dialog for loading only. A saved game resumes exactly where it was
 made, music included, and the original passwords still work as well.
+
+In the original, some actions (looking at a picture on a wall, say) walk
+Shaggy off the floor, and from there he cannot walk back. Here he steps back
+onto the floor once the action is done, and a game saved while he was stuck
+outside loads with him back on the floor. F6 turns this off and on.
 
 Saved games are kept in `~/Library/Application Support/scooby/saves` on
 macOS, `%APPDATA%\scooby\saves` on Windows and `~/.local/share/scooby/saves`

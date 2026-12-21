@@ -52,6 +52,9 @@ public:
     int panelHalf = 0;
     bool pointerShown = false;
     u16 pointerTile = 0;
+    // Addition (F6): walk the lead back onto the floor when an action leaves
+    // him outside its outline, and put him back there when a game loads.
+    bool floorFix = true;
     // The 68000's interrupt mask is up: frames handed back meanwhile pass
     // without the frame interrupt (see ll::IrqMask).
     bool irqMasked = false;

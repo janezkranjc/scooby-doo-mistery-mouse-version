@@ -32,4 +32,9 @@ u16 standOffset(u32 animBase, u16 index, u16* yOffset = nullptr);   // 0x197E: f
 // Returns true when it aimed at a reachable spot inside the object's hotspot.
 bool clickWalk(int x, int y, int object = 0);
 
+// Addition: when an action has left the lead outside the room's floor
+// outline, walks him straight back to the nearest floor spot. Returns
+// whether he had to walk.
+bool returnToFloor();
+
 }  // namespace actor

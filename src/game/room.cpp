@@ -216,6 +216,145 @@ bool blockedTrial(u16 maxX, u16 maxY) {
     return pixelBlocked(u16(x), u16(y), 0x7FFF);
 }
 
+FloorAreas floorAreas() {
+    FloorAreas f;
+    f.w = roomW() * 8;
+    f.h = roomH() * 8;
+    f.area.assign(size_t(f.w) * f.h, -2);
+    std::vector<int> todo;
+    for (int start = 0; start < f.w * f.h; start++) {
+        if (f.area[size_t(start)] != -2) continue;
+        if (pixelBlocked(u16(start % f.w), u16(start / f.w), 0x7FFF)) { f.area[size_t(start)] = -1; continue; }
+        const int id = int(f.size.size());
+        f.size.push_back(0);
+        f.area[size_t(start)] = id;
+        todo.assign(1, start);
+        while (!todo.empty()) {
+            const int p = todo.back();
+            todo.pop_back();
+            f.size[size_t(id)]++;
+            const int x = p % f.w, y = p / f.w;
+            const int nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+            for (const auto& n : nb) {
+                if (n[0] < 0 || n[1] < 0 || n[0] >= f.w || n[1] >= f.h) continue;
+                const int q = n[1] * f.w + n[0];
+                if (f.area[size_t(q)] != -2) continue;
+                if (pixelBlocked(u16(n[0]), u16(n[1]), 0x7FFF)) { f.area[size_t(q)] = -1; continue; }
+                f.area[size_t(q)] = id;
+                todo.push_back(q);
+            }
+        }
+    }
+    return f;
+}
+
+// The floor the characters belong on: the largest area that does not reach
+// the top row. The collision maps draw an outline around the floor, so
+// everything outside it is one free area too, and that one reaches the top
+// of the room. -1 when the room has no such area (no outline at all).
+int mainFloor(const FloorAreas& f) {
+    std::vector<bool> top(f.size.size(), false);
+    for (int x = 0; x < f.w; x++) if (const int a = f.at(x, 0); a >= 0) top[size_t(a)] = true;
+    int best = -1;
+    for (size_t i = 0; i < f.size.size(); i++)
+        if (!top[i] && (best < 0 || f.size[i] > f.size[size_t(best)])) best = int(i);
+    return best;
+}
+
+namespace {
+
+// The area a character at (x, y) is in. Standing on the outline itself
+// counts as the area of the nearest free pixel within 8 pixels; -1 when there is none, as
+// for a character a script has put out of sight or seated on something.
+int areaAround(const FloorAreas& f, int x, int y) {
+    if (const int a = f.at(x, y); a >= 0) return a;
+    int best = -1, bestD = 0;
+    for (int dy = -8; dy <= 8; dy++)
+        for (int dx = -8; dx <= 8; dx++) {
+            const int a = f.at(x + dx, y + dy), d = dx * dx + dy * dy;
+            if (a >= 0 && d <= 64 && (best < 0 || d < bestD)) { best = a; bestD = d; }
+        }
+    return best;
+}
+
+// The nearest pixel of `area`, preferring one with floor 2 pixels around it
+// so the character does not end up touching the outline again.
+bool nearestIn(const FloorAreas& f, int area, int x, int y, int& outX, int& outY) {
+    for (int pass = 0; pass < 2; pass++) {
+        long best = -1;
+        for (int py = 0; py < f.h; py++)
+            for (int px = 0; px < f.w; px++) {
+                if (f.area[size_t(py) * f.w + px] != area) continue;
+                const long d = long(px - x) * (px - x) + long(py - y) * (py - y);
+                if (best >= 0 && d >= best) continue;
+                bool roomy = true;
+                for (int dy = -2; dy <= 2 && roomy && pass == 0; dy++)
+                    for (int dx = -2; dx <= 2 && roomy; dx++) roomy = f.at(px + dx, py + dy) == area;
+                if (!roomy) continue;
+                best = d; outX = px; outY = py;
+            }
+        if (best >= 0) return true;
+    }
+    return false;
+}
+
+void placeLead(int x, int y) {
+    W32(0xFF04DC, u32(x) << 16);
+    W32(0xFF04F4, u32(y) << 16);
+    W16(0xFF05DC, u16(x));   // walk goal
+    W16(0xFF05E8, u16(y));
+    W32(0xFF062E, 0);        // both velocity words
+    W16(0xFF065A, 0xFFFF);   // no route legs left
+}
+
+}  // namespace
+
+// The floor split of the current room, worked out again only when the room
+// or its collision map changes (objects such as doors patch the map).
+const FloorAreas& currentFloor(int& floor) {
+    static FloorAreas f;
+    static int mainArea = -1;
+    static u32 key = 0xFFFFFFFF;
+    u32 sum = u32(R16(0xFF06AC)) << 16 ^ u32(roomW()) << 8 ^ roomH();
+    for (u32 i = 0, n = u32(roomW()) * roomH(); i < n; i++) sum = sum * 31 + R16(kCollision + i * 2);
+    if (sum != key || f.w != roomW() * 8 || f.h != roomH() * 8) {
+        key = sum;
+        f = floorAreas();
+        mainArea = mainFloor(f);
+    }
+    floor = mainArea;
+    return f;
+}
+
+bool leadOffFloor(int& x, int& y) {
+    int floor;
+    const FloorAreas& f = currentFloor(floor);
+    if (floor < 0) return false;
+    const int lx = RS16(0xFF04DC), ly = RS16(0xFF04F4);
+    const int a = areaAround(f, lx, ly);
+    if (a < 0 || a == floor) return false;
+    return nearestIn(f, floor, lx, ly, x, y);
+}
+
+bool putBackOnFloor() {
+    int leadX = 0, leadY = 0;
+    if (!leadOffFloor(leadX, leadY)) return false;
+    placeLead(leadX, leadY);
+    const int roomPxW = roomW() * 8, roomPxH = roomH() * 8;
+    // Bring the camera to the lead, as its follower would, and redraw the
+    // room around it: the follower scrolls in only one column a frame.
+    const s16 limX = s16(roomPxW - 1 - 0xFF), limY = s16(roomPxH - 1 - 0x97);
+    s16 cx = s16(leadX - 0x80), cy = s16(leadY - 0x4C);
+    if (cx > limX) cx = limX;
+    if (cy > limY) cy = limY;
+    if (cx < 0) cx = 0;
+    if (cy < 0) cy = 0;
+    W16(CameraX, u16(cx));
+    W16(CameraY, u16(cy));
+    restorePanel();
+    return true;
+}
+
 void scrollUpdates() {
     const u8 f = R8(0xFF0AB3);
     if (f & 1) scrollRight();

@@ -92,6 +92,7 @@ struct Options {
     std::vector<std::pair<long, std::string>> saveAt, loadAt;   // headless: frame -> saved game file
     std::string crt;            // --crt off|scanlines|crt; empty: the saved setting
     std::string panel;          // --panel wide|classic; empty: the saved setting
+    std::string floorFix;       // --floor-fix on|off; empty: the saved setting
     std::string crtTest;        // testing aid: render each filter setting into this folder
     std::string dialogTest;     // testing aid: draw the save dialog's screens into this folder
     std::string replay;         // headless: run this list of actions first (or only, without --solve)
@@ -119,6 +120,7 @@ Options parse(int argc, char** argv) {
         }
         else if (a == "--crt") o.crt = next();
         else if (a == "--panel") o.panel = next();
+        else if (a == "--floor-fix") o.floorFix = next();
         else if (a == "--png-at") {   // FRAME:FILE, the picture as the window shows it
             const std::string v = next();
             const size_t c = v.find(':');
@@ -213,6 +215,7 @@ int runHeadless(const Options& o) {
     // Testing aid: `--panel wide` runs the side-by-side layout, and then
     // --mouse positions are picture pixels, mapped as the window maps them.
     M.widePanel = o.panel == "wide";
+    M.floorFix = o.floorFix != "off";
     layout::Canvas canvas;
     int mouseCx = -1, mouseCy = -1;
     for (long n = 1; n <= o.frames; n++) {
@@ -502,6 +505,8 @@ void writeSetting(const std::string& key, const std::string& value) {
 int runWindowed(const Options& o) {
     // Verbs and inventory side by side (F7) unless the original layout was picked.
     M.widePanel = o.panel.empty() ? readSetting("panel") != "classic" : o.panel != "classic";
+    // Keeping Shaggy on the floor (F6) unless it was turned off.
+    M.floorFix = o.floorFix.empty() ? readSetting("floorfix") != "off" : o.floorFix != "off";
     sf::RenderWindow window;
     bool fullscreen = o.fullscreen;
     openWindow(window, fullscreen, o.scale);
@@ -588,6 +593,12 @@ int runWindowed(const Options& o) {
                     M.widePanel = !M.widePanel;
                     writeSetting("panel", M.widePanel ? "wide" : "classic");
                     osd = M.widePanel ? "Panel: verbs and inventory side by side" : "Panel: as on the console";
+                    osdClock.restart();
+                }
+                if (k->code == K::F6) {
+                    M.floorFix = !M.floorFix;
+                    writeSetting("floorfix", M.floorFix ? "on" : "off");
+                    osd = M.floorFix ? "Floor fix: Shaggy steps back onto the floor" : "Floor fix: off, as on the console";
                     osdClock.restart();
                 }
                 if (k->code == K::Tab) {

@@ -384,7 +384,7 @@ void adventureLoop() {
 // One run of the original loop, until something restarts it.
 static void adventurePass() {
     for (;;) {
-        if (!BTST(EngineFlags, 7)) { savestate::atIdle(); autoplay::idle(); }
+        if (!BTST(EngineFlags, 7)) { savestate::atIdle(); if (M.floorFix) actor::returnToFloor(); autoplay::idle(); }
         actor::objectTicks();
         if (BTST(EngineFlags, 7)) {
             performAction();
